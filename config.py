@@ -16,10 +16,13 @@ class Config:
     SESSION_COOKIE_SAMESITE = "Lax"
     PREFERRED_URL_SCHEME = "https" if USE_HTTPS else "http"
 
-    # Binance
-    BINANCE_API_KEY = os.getenv("BINANCE_API_KEY", "")
+    # Binance — cuenta del OPERADOR (la tuya).
+    # Todo el trading ocurre desde esta única cuenta.
+    # Los usuarios depositan vía PayPal/Stripe/Cripto y su saldo en BD
+    # determina cuánto de tu Binance puede usar el bot en su nombre.
+    BINANCE_API_KEY    = os.getenv("BINANCE_API_KEY", "")
     BINANCE_API_SECRET = os.getenv("BINANCE_API_SECRET", "")
-    BINANCE_TESTNET = os.getenv("BINANCE_TESTNET", "false").lower() == "true"
+    BINANCE_TESTNET    = os.getenv("BINANCE_TESTNET", "false").lower() == "true"
 
     # PayPal
     PAYPAL_CLIENT_ID = os.getenv("PAYPAL_CLIENT_ID", "")

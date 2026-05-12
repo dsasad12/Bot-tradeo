@@ -1,57 +1,49 @@
 import logging
-from flask import Blueprint, redirect, url_for, flash, request, jsonify
+from flask import Blueprint, redirect, url_for, flash, jsonify
 from flask_login import login_required, current_user
-from database.models import db, Trade, BotConfig, User
-from bot.binance_client import get_client, get_symbol_price, get_account_balance
-from bot.trading_bot import run_bot_cycle, sync_local_balance_from_binance
+from database.models import db, Trade, BotConfig
+from bot.binance_client import get_symbol_price
+from bot.trading_bot import run_bot_cycle, sync_local_balance_from_binance, get_operator_client, get_operator_balance
 from bot.risk_manager import RiskManager
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
 bot_bp = Blueprint("bot", __name__)
 
-MIN_USDT_TO_TRADE = 10.0
+MIN_USDT = 10.0
 
 
 @bot_bp.route("/bot/toggle", methods=["POST"])
 @login_required
 def toggle_bot():
-    bot_cfg = BotConfig.query.filter_by(user_id=current_user.id).first()
-    if not bot_cfg or not bot_cfg.binance_api_key:
-        flash("Configura tus API Keys de Binance antes de activar el bot.", "warning")
-        return redirect(url_for("dashboard.settings"))
-
-    # Al activar: verificar que AMBOS balances (local y Binance) son suficientes
+    """Activa o desactiva el bot para el usuario actual."""
     if not current_user.bot_active:
-        # 1. Verificar saldo local (depositado en la plataforma)
-        if current_user.balance_usdt < MIN_USDT_TO_TRADE:
+        # Verificar que el usuario tiene saldo depositado en la plataforma
+        if current_user.balance_usdt < MIN_USDT:
             flash(
-                f"Necesitas depositar al menos ${MIN_USDT_TO_TRADE:.0f} USDT en la plataforma "
-                f"antes de activar el bot. Saldo actual: ${current_user.balance_usdt:.2f} USDT.",
+                f"Necesitas al menos ${MIN_USDT:.0f} USDT de saldo para activar el bot. "
+                f"Tu saldo actual es ${current_user.balance_usdt:.2f} USDT.",
                 "warning",
             )
             return redirect(url_for("payments.deposit"))
 
-        # 2. Verificar saldo real en Binance
+        # Verificar que la cuenta Binance del operador tiene liquidez
         try:
-            client = get_client(bot_cfg.binance_api_key, bot_cfg.binance_api_secret)
-            binance_balance = get_account_balance(client, "USDT")
-            if binance_balance < MIN_USDT_TO_TRADE:
+            op_balance = get_operator_balance()
+            if op_balance < MIN_USDT:
                 flash(
-                    f"Tu cuenta Binance tiene solo ${binance_balance:.2f} USDT disponibles. "
-                    f"Necesitas al menos ${MIN_USDT_TO_TRADE:.0f} USDT en Binance para operar. "
-                    f"Deposita USDT directamente en tu cuenta Binance.",
+                    "El fondo del operador no tiene suficiente liquidez ahora mismo. "
+                    "Contacta con soporte.",
                     "warning",
                 )
                 return redirect(url_for("dashboard.home"))
         except Exception as e:
-            logger.error("Error verificando balance Binance para usuario %s: %s", current_user.id, e)
+            logger.error("Error verificando Binance del operador: %s", e)
             flash(
-                "No se pudo verificar el saldo en Binance. "
-                "Comprueba que tus API Keys son correctas y tienen permisos de lectura.",
+                "No se pudo conectar a Binance. El operador debe revisar las API Keys en .env.",
                 "danger",
             )
-            return redirect(url_for("dashboard.settings"))
+            return redirect(url_for("dashboard.home"))
 
     current_user.bot_active = not current_user.bot_active
     db.session.commit()
@@ -63,13 +55,16 @@ def toggle_bot():
 @bot_bp.route("/bot/close-trade/<int:trade_id>", methods=["POST"])
 @login_required
 def close_trade(trade_id):
-    trade = Trade.query.filter_by(id=trade_id, user_id=current_user.id, status="open").first_or_404()
-    bot_cfg = BotConfig.query.filter_by(user_id=current_user.id).first()
+    """Cierra una posición abierta de forma manual."""
+    trade = Trade.query.filter_by(
+        id=trade_id, user_id=current_user.id, status="open"
+    ).first_or_404()
 
     try:
-        client = get_client(bot_cfg.binance_api_key, bot_cfg.binance_api_secret)
         from bot.binance_client import place_market_sell
-        order = place_market_sell(client, trade.symbol, trade.quantity)
+        client = get_operator_client()
+        order  = place_market_sell(client, trade.symbol, trade.quantity)
+
         if order:
             real_exit = (
                 float(order["fills"][0]["price"]) if order.get("fills")
@@ -85,18 +80,19 @@ def close_trade(trade_id):
             trade.close_reason   = "manual"
             trade.closed_at      = datetime.utcnow()
 
-            # Reflejar el resultado en el balance local
+            # Devolver valor de salida al balance del usuario
             exit_value = real_exit * trade.quantity
             current_user.balance_usdt += exit_value
-
             db.session.commit()
+
             flash(
-                f"Trade cerrado. Valor recuperado: ${exit_value:.4f} USDT | "
+                f"Trade cerrado. Recuperado: ${exit_value:.4f} USDT | "
                 f"P&L: ${profit_usdt:+.4f} ({profit_pct:+.2f}%)",
                 "info",
             )
         else:
-            flash("Error cerrando el trade en Binance.", "danger")
+            flash("Error al cerrar el trade en Binance.", "danger")
+
     except Exception as e:
         logger.error("Error cerrando trade %s: %s", trade_id, e)
         flash("Error técnico al cerrar el trade.", "danger")
@@ -107,14 +103,14 @@ def close_trade(trade_id):
 @bot_bp.route("/bot/sync-balance", methods=["POST"])
 @login_required
 def sync_balance():
-    """Sincroniza el balance local con el saldo real de Binance."""
+    """Sincroniza el balance local del usuario (solo cuando no hay trades abiertos)."""
     from flask import current_app
     ok, result = sync_local_balance_from_binance(
         current_user.id,
         current_app._get_current_object(),
     )
     if ok:
-        flash(f"Balance sincronizado desde Binance: ${result:.4f} USDT", "success")
+        flash(f"Balance sincronizado: ${result:.4f} USDT", "success")
     else:
         flash(f"No se pudo sincronizar: {result}", "warning")
     return redirect(url_for("dashboard.home"))
@@ -130,5 +126,5 @@ def run_cycle():
         flash("Ciclo del bot ejecutado.", "info")
     except Exception as e:
         logger.error("Error en ciclo manual: %s", e)
-        flash("Error ejecutando ciclo del bot.", "danger")
+        flash(f"Error ejecutando ciclo: {e}", "danger")
     return redirect(url_for("dashboard.home"))
