@@ -17,7 +17,6 @@ from binance.client import Client
 
 logger = logging.getLogger(__name__)
 
-# Intervalo de velas para el análisis
 KLINE_INTERVAL = Client.KLINE_INTERVAL_15MINUTE
 
 
@@ -53,23 +52,23 @@ def run_bot_cycle(user_id, app):
             min_balance=10.0,
         )
 
-        # 1. Gestionar trades abiertos
+        # 1. Gestionar posiciones abiertas (verificar SL/TP)
         open_trades = Trade.query.filter_by(user_id=user_id, status="open").all()
         for trade in open_trades:
             current_price = get_symbol_price(client, trade.symbol)
             if current_price is None:
                 continue
-
             close_reason = rm.should_close_trade(trade, current_price)
             if close_reason:
                 _close_trade(client, trade, current_price, close_reason, app)
 
-        # 2. Obtener señal y abrir nueva posición (sólo si no hay posición abierta en ese par)
+        # 2. No abrir nueva posición si ya hay una abierta en ese par
         open_on_pair = Trade.query.filter_by(user_id=user_id, symbol=symbol, status="open").first()
         if open_on_pair:
-            logger.info("Ya existe posición abierta en %s para usuario %s", symbol, user_id)
+            logger.info("Posición abierta en %s para usuario %s — esperando cierre", symbol, user_id)
             return
 
+        # 3. Analizar mercado y obtener señal
         klines = get_klines(client, symbol, KLINE_INTERVAL, limit=200)
         if not klines:
             return
@@ -78,9 +77,31 @@ def run_bot_cycle(user_id, app):
         if signal != "BUY":
             return
 
-        balance = get_account_balance(client, "USDT")
-        trade_usdt = rm.get_trade_amount(balance)
+        # 4. Calcular presupuesto efectivo de trading
+        #
+        #    balance_binance = USDT real disponible en la cuenta Binance del usuario
+        #    balance_local   = saldo acreditado en esta plataforma (depósitos PayPal/Stripe/Cripto)
+        #
+        #    El bot opera con el MÍNIMO de ambos valores para garantizar que:
+        #      a) No se gaste más de lo que el usuario depositó en la plataforma.
+        #      b) No se intente operar con fondos que no existen en Binance.
+        #
+        balance_binance = get_account_balance(client, "USDT")
+        balance_local   = user.balance_usdt
+        effective_balance = min(balance_binance, balance_local)
+
+        logger.info(
+            "Balance usuario %s — Binance: %.2f USDT | Local: %.2f USDT | Efectivo: %.2f USDT",
+            user_id, balance_binance, balance_local, effective_balance,
+        )
+
+        trade_usdt = rm.get_trade_amount(effective_balance)
         if trade_usdt <= 0:
+            logger.warning(
+                "Presupuesto insuficiente para usuario %s (efectivo=%.2f). "
+                "Deposita en la plataforma y asegúrate de tener USDT en Binance.",
+                user_id, effective_balance,
+            )
             return
 
         current_price = get_symbol_price(client, symbol)
@@ -89,15 +110,19 @@ def run_bot_cycle(user_id, app):
 
         qty = calculate_quantity(client, symbol, trade_usdt, current_price)
         if qty is None or qty <= 0:
-            logger.warning("Cantidad calculada inválida para %s", symbol)
+            logger.warning("Cantidad calculada inválida para %s (trade_usdt=%.4f)", symbol, trade_usdt)
             return
 
+        # 5. Ejecutar la orden de compra en Binance
         order = place_market_buy(client, symbol, qty)
         if not order:
             return
 
-        filled_price = float(order.get("fills", [{}])[0].get("price", current_price)) if order.get("fills") else current_price
-        filled_qty = float(order.get("executedQty", qty))
+        filled_price = (
+            float(order["fills"][0]["price"]) if order.get("fills") else current_price
+        )
+        filled_qty   = float(order.get("executedQty", qty))
+        cost_usdt    = filled_price * filled_qty
 
         trade = Trade(
             user_id=user_id,
@@ -113,37 +138,91 @@ def run_bot_cycle(user_id, app):
             opened_at=datetime.utcnow(),
         )
         db.session.add(trade)
+
+        # Reservar el coste del trade en el balance local (fondos en uso)
+        user.balance_usdt -= cost_usdt
         db.session.commit()
+
         logger.info(
-            "Trade abierto: %s %s qty=%.6f @ %.4f SL=%.4f TP=%.4f",
-            symbol, "BUY", filled_qty, filled_price,
+            "Trade abierto: %s BUY qty=%.6f @ %.4f | Coste: %.4f USDT | SL: %.4f | TP: %.4f",
+            symbol, filled_qty, filled_price, cost_usdt,
             trade.stop_loss_price, trade.take_profit_price,
         )
 
 
 def _close_trade(client, trade, exit_price, reason, app):
-    """Cierra un trade en Binance y actualiza la BD."""
+    """
+    Cierra un trade en Binance, calcula el P&L y lo refleja en el balance local.
+    El balance local queda actualizado con el resultado real de la operación.
+    """
     with app.app_context():
         order = place_market_sell(client, trade.symbol, trade.quantity)
         if not order:
             return
 
-        real_exit = float(order.get("fills", [{}])[0].get("price", exit_price)) if order.get("fills") else exit_price
+        real_exit = (
+            float(order["fills"][0]["price"]) if order.get("fills") else exit_price
+        )
+
         rm = RiskManager(0, 0, 0, 0)
         profit_usdt, profit_pct = rm.calculate_profit(trade, real_exit)
 
-        trade.exit_price = real_exit
-        trade.profit_usdt = profit_usdt
+        trade.exit_price    = real_exit
+        trade.profit_usdt   = profit_usdt
         trade.profit_percent = profit_pct
-        trade.status = "closed"
-        trade.close_reason = reason
-        trade.closed_at = datetime.utcnow()
+        trade.status        = "closed"
+        trade.close_reason  = reason
+        trade.closed_at     = datetime.utcnow()
+
+        # Devolver al balance local el valor de salida real (capital + P&L)
+        # capital_original = entry_price * quantity
+        # valor_salida     = real_exit   * quantity
+        # diferencia       = profit_usdt (puede ser negativo si hubo pérdida)
+        exit_value = real_exit * trade.quantity
+        user = User.query.get(trade.user_id)
+        if user:
+            user.balance_usdt += exit_value
+            logger.info(
+                "Balance local usuario %s actualizado: +%.4f USDT (P&L: %+.4f USDT, %.2f%%)",
+                trade.user_id, exit_value, profit_usdt, profit_pct,
+            )
+
         db.session.commit()
 
         logger.info(
-            "Trade cerrado: %s | Razón: %s | P&L: %.4f USDT (%.2f%%)",
+            "Trade cerrado: %s | Razón: %s | P&L: %+.4f USDT (%+.2f%%)",
             trade.symbol, reason, profit_usdt, profit_pct,
         )
+
+
+def sync_local_balance_from_binance(user_id, app):
+    """
+    Sincroniza el balance local de la BD con el saldo real de Binance.
+    Útil para corregir desfases tras un error o una recarga manual de Binance.
+    Solo actualiza si no hay trades abiertos (evita interferir con posiciones activas).
+    """
+    with app.app_context():
+        user = User.query.get(user_id)
+        bot_cfg = BotConfig.query.filter_by(user_id=user_id).first()
+        if not user or not bot_cfg or not bot_cfg.binance_api_key:
+            return False, "API keys no configuradas"
+
+        open_trades = Trade.query.filter_by(user_id=user_id, status="open").count()
+        if open_trades > 0:
+            return False, f"Hay {open_trades} trade(s) abierto(s). Ciérralos antes de sincronizar."
+
+        client = get_client(bot_cfg.binance_api_key, bot_cfg.binance_api_secret)
+        binance_balance = get_account_balance(client, "USDT")
+
+        old_balance = user.balance_usdt
+        user.balance_usdt = binance_balance
+        db.session.commit()
+
+        logger.info(
+            "Balance usuario %s sincronizado desde Binance: %.4f → %.4f USDT",
+            user_id, old_balance, binance_balance,
+        )
+        return True, binance_balance
 
 
 def get_market_overview(client, symbols=None):

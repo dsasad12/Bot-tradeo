@@ -32,15 +32,28 @@
     <div class="card stat-card h-100">
       <div class="d-flex justify-content-between align-items-start">
         <div>
-          <div class="text-muted small mb-1">Saldo Disponible</div>
+          <div class="text-muted small mb-1">
+            Saldo Plataforma
+            <span data-bs-toggle="tooltip" title="Fondos depositados vía PayPal/Stripe/Cripto. El bot opera con el mínimo entre este saldo y tu USDT real en Binance.">
+              <i class="bi bi-info-circle" style="font-size:.75rem;cursor:pointer"></i>
+            </span>
+          </div>
           <div class="value text-warning">${{ "%.2f"|format(current_user.balance_usdt) }}</div>
-          <div class="text-muted small">USDT</div>
+          <div class="text-muted small">USDT disponibles para tradear</div>
         </div>
         <i class="bi bi-wallet2" style="font-size:2rem;color:#f0b90b;opacity:.5"></i>
       </div>
-      <a href="{{ url_for('payments.deposit') }}" class="btn btn-accent btn-sm mt-3">
-        <i class="bi bi-plus-lg me-1"></i>Depositar
-      </a>
+      <div class="d-flex gap-2 mt-3">
+        <a href="{{ url_for('payments.deposit') }}" class="btn btn-accent btn-sm flex-fill">
+          <i class="bi bi-plus-lg me-1"></i>Depositar
+        </a>
+        <form method="POST" action="{{ url_for('bot.sync_balance') }}" class="mb-0">
+          <button type="submit" class="btn btn-outline-secondary btn-sm"
+            data-bs-toggle="tooltip" title="Sincronizar saldo desde Binance">
+            <i class="bi bi-arrow-repeat"></i>
+          </button>
+        </form>
+      </div>
     </div>
   </div>
   <div class="col-md-3">
