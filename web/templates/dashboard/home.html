@@ -1,0 +1,244 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Bot-Tradeo{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<!-- Topbar -->
+<div class="topbar d-flex justify-content-between align-items-center">
+  <h5 class="mb-0 fw-bold"><i class="bi bi-speedometer2 me-2" style="color:#f0b90b"></i>Dashboard</h5>
+  <div class="d-flex align-items-center gap-3">
+    <span class="badge {% if current_user.bot_active %}bg-success{% else %}bg-danger{% endif %} fs-6">
+      <i class="bi bi-circle-fill me-1" style="font-size:.5rem"></i>
+      Bot {{ 'ACTIVO' if current_user.bot_active else 'INACTIVO' }}
+    </span>
+    <form method="POST" action="{{ url_for('bot.toggle_bot') }}" class="mb-0">
+      <button class="btn {% if current_user.bot_active %}btn-outline-danger{% else %}btn-accent{% endif %} btn-sm">
+        {% if current_user.bot_active %}
+          <i class="bi bi-stop-fill me-1"></i>Detener Bot
+        {% else %}
+          <i class="bi bi-play-fill me-1"></i>Activar Bot
+        {% endif %}
+      </button>
+    </form>
+  </div>
+</div>
+
+<!-- Stats Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-md-3">
+    <div class="card stat-card h-100">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="text-muted small mb-1">Saldo Disponible</div>
+          <div class="value text-warning">${{ "%.2f"|format(current_user.balance_usdt) }}</div>
+          <div class="text-muted small">USDT</div>
+        </div>
+        <i class="bi bi-wallet2" style="font-size:2rem;color:#f0b90b;opacity:.5"></i>
+      </div>
+      <a href="{{ url_for('payments.deposit') }}" class="btn btn-accent btn-sm mt-3">
+        <i class="bi bi-plus-lg me-1"></i>Depositar
+      </a>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card stat-card h-100">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="text-muted small mb-1">Ganancia Total</div>
+          <div class="value {% if current_user.total_profit >= 0 %}profit-pos{% else %}profit-neg{% endif %}">
+            {{ "+$%.2f"|format(current_user.total_profit) if current_user.total_profit >= 0 else "-$%.2f"|format(current_user.total_profit|abs) }}
+          </div>
+          <div class="text-muted small">USDT acumulado</div>
+        </div>
+        <i class="bi bi-graph-up-arrow" style="font-size:2rem;color:#00c864;opacity:.5"></i>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card stat-card h-100">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="text-muted small mb-1">Trades Cerrados</div>
+          <div class="value">{{ current_user.total_trades }}</div>
+          <div class="text-muted small">Win Rate: <span class="text-success">{{ current_user.win_rate }}%</span></div>
+        </div>
+        <i class="bi bi-bar-chart-line" style="font-size:2rem;color:#0d6efd;opacity:.5"></i>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card stat-card h-100">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="text-muted small mb-1">Par Activo</div>
+          <div class="value" style="font-size:1.5rem" id="live-price">—</div>
+          <div class="text-muted small">{{ current_user.trading_pair }}</div>
+        </div>
+        <i class="bi bi-currency-bitcoin" style="font-size:2rem;color:#f0b90b;opacity:.5"></i>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Indicadores Técnicos -->
+{% if indicators %}
+<div class="row g-3 mb-4">
+  <div class="col-12">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-activity me-2" style="color:#f0b90b"></i>Indicadores Técnicos — {{ current_user.trading_pair }}</span>
+        <span class="badge bg-secondary">15 min</span>
+      </div>
+      <div class="card-body">
+        <div class="row g-3">
+          <div class="col-6 col-md-2">
+            <div class="indicator-box text-center">
+              <div class="text-muted small">RSI</div>
+              <div class="fs-4 fw-bold {% if indicators.rsi < 30 %}text-success{% elif indicators.rsi > 70 %}text-danger{% else %}text-warning{% endif %}">
+                {{ indicators.rsi }}
+              </div>
+              <div class="text-muted" style="font-size:.7rem">
+                {% if indicators.rsi < 30 %}Sobreventa{% elif indicators.rsi > 70 %}Sobrecompra{% else %}Neutral{% endif %}
+              </div>
+            </div>
+          </div>
+          <div class="col-6 col-md-2">
+            <div class="indicator-box text-center">
+              <div class="text-muted small">MACD</div>
+              <div class="fs-5 fw-bold {% if indicators.macd_hist > 0 %}text-success{% else %}text-danger{% endif %}">
+                {{ "%.4f"|format(indicators.macd_hist) }}
+              </div>
+              <div class="text-muted" style="font-size:.7rem">Histograma</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-2">
+            <div class="indicator-box text-center">
+              <div class="text-muted small">EMA 9</div>
+              <div class="fs-5 fw-bold">{{ "%.2f"|format(indicators.ema9) }}</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-2">
+            <div class="indicator-box text-center">
+              <div class="text-muted small">EMA 21</div>
+              <div class="fs-5 fw-bold">{{ "%.2f"|format(indicators.ema21) }}</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-2">
+            <div class="indicator-box text-center">
+              <div class="text-muted small">BB Superior</div>
+              <div class="fs-5 fw-bold text-danger">{{ "%.2f"|format(indicators.bb_upper) }}</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-2">
+            <div class="indicator-box text-center">
+              <div class="text-muted small">BB Inferior</div>
+              <div class="fs-5 fw-bold text-success">{{ "%.2f"|format(indicators.bb_lower) }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- Mercado + Últimos Trades -->
+<div class="row g-3">
+  {% if market_data %}
+  <div class="col-md-5">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-globe me-2" style="color:#f0b90b"></i>Mercado Cripto</div>
+      <div class="card-body p-0">
+        <table class="table table-hover mb-0">
+          <thead><tr><th>Par</th><th>Precio</th><th>RSI</th><th>Señal</th></tr></thead>
+          <tbody>
+            {% for m in market_data %}
+            <tr>
+              <td class="fw-bold">{{ m.symbol }}</td>
+              <td>${{ "%.2f"|format(m.price) }}</td>
+              <td>
+                {% if m.get('rsi') %}
+                  <span class="{% if m.rsi < 30 %}text-success{% elif m.rsi > 70 %}text-danger{% else %}text-muted{% endif %}">
+                    {{ "%.1f"|format(m.rsi) }}
+                  </span>
+                {% else %}—{% endif %}
+              </td>
+              <td>
+                {% if m.get('rsi') %}
+                  {% if m.rsi < 35 %}
+                    <span class="badge badge-buy">COMPRA</span>
+                  {% elif m.rsi > 65 %}
+                    <span class="badge badge-sell">VENTA</span>
+                  {% else %}
+                    <span class="badge bg-secondary">NEUTRO</span>
+                  {% endif %}
+                {% else %}—{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="col-md-{% if market_data %}7{% else %}12{% endif %}">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between">
+        <span><i class="bi bi-clock-history me-2" style="color:#f0b90b"></i>Últimos Trades</span>
+        <a href="{{ url_for('dashboard.trades') }}" class="btn btn-sm btn-outline-secondary">Ver todos</a>
+      </div>
+      <div class="card-body p-0">
+        {% if recent_trades %}
+        <table class="table table-hover mb-0">
+          <thead><tr><th>Par</th><th>Tipo</th><th>Entrada</th><th>P&L</th><th>Estado</th></tr></thead>
+          <tbody>
+            {% for t in recent_trades %}
+            <tr>
+              <td class="fw-bold">{{ t.symbol }}</td>
+              <td><span class="badge badge-{{ t.side.lower() }}">{{ t.side }}</span></td>
+              <td>${{ "%.2f"|format(t.entry_price) }}</td>
+              <td>
+                {% if t.profit_usdt is not none %}
+                  <span class="{% if t.profit_usdt >= 0 %}profit-pos{% else %}profit-neg{% endif %} fw-bold">
+                    {{ "+$%.4f"|format(t.profit_usdt) if t.profit_usdt >= 0 else "-$%.4f"|format(t.profit_usdt|abs) }}
+                  </span>
+                {% else %}<span class="badge badge-open">Abierto</span>{% endif %}
+              </td>
+              <td><span class="badge badge-{{ t.status }}">{{ t.status.upper() }}</span></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="text-center py-4 text-muted">
+          <i class="bi bi-bar-chart-line" style="font-size:2rem"></i>
+          <p class="mt-2">No hay trades todavía.<br>Activa el bot y deposita saldo para comenzar.</p>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Precio en tiempo real cada 10 segundos
+async function updatePrice() {
+  try {
+    const r = await fetch('/api/price/{{ current_user.trading_pair }}');
+    const d = await r.json();
+    if (d.price) {
+      document.getElementById('live-price').textContent = '$' + parseFloat(d.price).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+    }
+  } catch(e) {}
+}
+updatePrice();
+setInterval(updatePrice, 10000);
+</script>
+{% endblock %}

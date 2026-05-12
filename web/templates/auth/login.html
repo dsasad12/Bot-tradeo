@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Iniciar Sesión — Bot-Tradeo{% endblock %}
+{% block content %}
+<div class="min-vh-100 d-flex align-items-center justify-content-center" style="background:#0d1117">
+  <div class="card p-4" style="width:100%;max-width:420px">
+    <div class="text-center mb-4">
+      <i class="bi bi-robot" style="font-size:3rem;color:#f0b90b"></i>
+      <h3 class="mt-2 fw-bold">Bot-Tradeo</h3>
+      <p class="text-muted small">Trading automatizado con IA</p>
+    </div>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in messages %}
+        <div class="alert alert-{{ cat }}">{{ msg }}</div>
+      {% endfor %}
+    {% endwith %}
+    <form method="POST">
+      <div class="mb-3">
+        <label class="form-label">Email</label>
+        <input type="email" name="email" class="form-control" placeholder="tu@email.com" required autofocus>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Contraseña</label>
+        <input type="password" name="password" class="form-control" placeholder="••••••••" required>
+      </div>
+      <button type="submit" class="btn btn-accent w-100 py-2">
+        <i class="bi bi-box-arrow-in-right me-2"></i>Entrar
+      </button>
+    </form>
+    <hr class="my-3" style="border-color:#30363d">
+    <p class="text-center text-muted small mb-0">
+      ¿No tienes cuenta?
+      <a href="{{ url_for('auth.register') }}" style="color:#f0b90b">Regístrate gratis</a>
+    </p>
+  </div>
+</div>
+{% endblock %}

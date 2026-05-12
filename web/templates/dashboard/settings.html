@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Configuración — Bot-Tradeo{% endblock %}
+{% block content %}
+<div class="topbar">
+  <h5 class="mb-0 fw-bold"><i class="bi bi-gear me-2" style="color:#f0b90b"></i>Configuración del Bot</h5>
+</div>
+
+<div class="row g-4">
+  <!-- API Keys Binance -->
+  <div class="col-md-6">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-key me-2" style="color:#f0b90b"></i>API Keys de Binance</div>
+      <div class="card-body">
+        <div class="alert alert-info small">
+          <i class="bi bi-info-circle me-1"></i>
+          Obtén tus claves en <a href="https://www.binance.com/en/my/settings/api-management" target="_blank" style="color:#f0b90b">Binance API Management</a>.
+          Activa solo permisos de <strong>Spot Trading</strong> (no retiros).
+        </div>
+        <form method="POST">
+          <input type="hidden" name="action" value="api_keys">
+          <div class="mb-3">
+            <label class="form-label">API Key</label>
+            <input type="text" name="binance_api_key" class="form-control font-monospace"
+              placeholder="{{ '••••••••' + (bot_cfg.binance_api_key[-6:] if bot_cfg and bot_cfg.binance_api_key else '') }}">
+          </div>
+          <div class="mb-3">
+            <label class="form-label">API Secret</label>
+            <input type="password" name="binance_api_secret" class="form-control"
+              placeholder="{% if bot_cfg and bot_cfg.binance_api_secret %}Guardado (deja vacío para no cambiar){% else %}Tu API Secret{% endif %}">
+          </div>
+          <button type="submit" class="btn btn-accent">
+            <i class="bi bi-floppy me-1"></i>Guardar API Keys
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Configuración de Trading -->
+  <div class="col-md-6">
+    <div class="card h-100">
+      <div class="card-header"><i class="bi bi-sliders me-2" style="color:#f0b90b"></i>Parámetros de Trading</div>
+      <div class="card-body">
+        <form method="POST">
+          <input type="hidden" name="action" value="trading">
+          <div class="row g-3">
+            <div class="col-12">
+              <label class="form-label">Par de Trading</label>
+              <select name="trading_pair" class="form-select">
+                {% for pair in ['BTCUSDT','ETHUSDT','BNBUSDT','SOLUSDT','XRPUSDT','ADAUSDT','DOGEUSDT','MATICUSDT'] %}
+                <option value="{{ pair }}" {% if current_user.trading_pair == pair %}selected{% endif %}>{{ pair }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label">Estrategia</label>
+              <select name="strategy" class="form-select">
+                <option value="RSI_MACD" {% if bot_cfg and bot_cfg.active_strategy == 'RSI_MACD' %}selected{% endif %}>RSI + MACD (Recomendada)</option>
+                <option value="BOLLINGER" {% if bot_cfg and bot_cfg.active_strategy == 'BOLLINGER' %}selected{% endif %}>Bandas de Bollinger</option>
+                <option value="EMA_CROSSOVER" {% if bot_cfg and bot_cfg.active_strategy == 'EMA_CROSSOVER' %}selected{% endif %}>Cruce de EMAs (9/21)</option>
+                <option value="RSI_BOLLINGER" {% if bot_cfg and bot_cfg.active_strategy == 'RSI_BOLLINGER' %}selected{% endif %}>RSI + Bollinger</option>
+              </select>
+            </div>
+            <div class="col-4">
+              <label class="form-label">% por Trade</label>
+              <div class="input-group">
+                <input type="number" name="trade_percentage" class="form-control" step="0.5" min="1" max="50"
+                  value="{{ current_user.trade_percentage }}">
+                <span class="input-group-text">%</span>
+              </div>
+            </div>
+            <div class="col-4">
+              <label class="form-label">Stop-Loss</label>
+              <div class="input-group">
+                <input type="number" name="stop_loss" class="form-control" step="0.1" min="0.5" max="20"
+                  value="{{ current_user.stop_loss }}">
+                <span class="input-group-text">%</span>
+              </div>
+            </div>
+            <div class="col-4">
+              <label class="form-label">Take-Profit</label>
+              <div class="input-group">
+                <input type="number" name="take_profit" class="form-control" step="0.1" min="0.5" max="50"
+                  value="{{ current_user.take_profit }}">
+                <span class="input-group-text">%</span>
+              </div>
+            </div>
+            <div class="col-12"><hr style="border-color:#30363d"><small class="text-muted">Parámetros RSI</small></div>
+            <div class="col-4">
+              <label class="form-label">Período RSI</label>
+              <input type="number" name="rsi_period" class="form-control" min="5" max="50"
+                value="{{ bot_cfg.rsi_period if bot_cfg else 14 }}">
+            </div>
+            <div class="col-4">
+              <label class="form-label">Sobreventa</label>
+              <input type="number" name="rsi_oversold" class="form-control" step="1" min="10" max="50"
+                value="{{ bot_cfg.rsi_oversold if bot_cfg else 30 }}">
+            </div>
+            <div class="col-4">
+              <label class="form-label">Sobrecompra</label>
+              <input type="number" name="rsi_overbought" class="form-control" step="1" min="50" max="90"
+                value="{{ bot_cfg.rsi_overbought if bot_cfg else 70 }}">
+            </div>
+          </div>
+          <button type="submit" class="btn btn-accent mt-3">
+            <i class="bi bi-floppy me-1"></i>Guardar Configuración
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

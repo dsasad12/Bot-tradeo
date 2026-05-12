@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Crear Cuenta — Bot-Tradeo{% endblock %}
+{% block content %}
+<div class="min-vh-100 d-flex align-items-center justify-content-center" style="background:#0d1117">
+  <div class="card p-4" style="width:100%;max-width:420px">
+    <div class="text-center mb-4">
+      <i class="bi bi-robot" style="font-size:3rem;color:#f0b90b"></i>
+      <h3 class="mt-2 fw-bold">Crear Cuenta</h3>
+      <p class="text-muted small">Empieza a tradear automáticamente</p>
+    </div>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in messages %}
+        <div class="alert alert-{{ cat }}">{{ msg }}</div>
+      {% endfor %}
+    {% endwith %}
+    <form method="POST">
+      <div class="mb-3">
+        <label class="form-label">Email</label>
+        <input type="email" name="email" class="form-control" placeholder="tu@email.com" required autofocus>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Contraseña</label>
+        <input type="password" name="password" class="form-control" placeholder="Mínimo 8 caracteres" required>
+      </div>
+      <div class="mb-4">
+        <label class="form-label">Confirmar Contraseña</label>
+        <input type="password" name="confirm_password" class="form-control" placeholder="Repite tu contraseña" required>
+      </div>
+      <button type="submit" class="btn btn-accent w-100 py-2">
+        <i class="bi bi-person-plus me-2"></i>Crear Cuenta
+      </button>
+    </form>
+    <hr class="my-3" style="border-color:#30363d">
+    <p class="text-center text-muted small mb-0">
+      ¿Ya tienes cuenta?
+      <a href="{{ url_for('auth.login') }}" style="color:#f0b90b">Inicia sesión</a>
+    </p>
+  </div>
+</div>
+{% endblock %}

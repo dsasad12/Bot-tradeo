@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Trades — Bot-Tradeo{% endblock %}
+{% block content %}
+<div class="topbar d-flex justify-content-between align-items-center">
+  <h5 class="mb-0 fw-bold"><i class="bi bi-bar-chart-line me-2" style="color:#f0b90b"></i>Historial de Trades</h5>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('dashboard.trades', status='all') }}" class="btn btn-sm {% if status == 'all' %}btn-accent{% else %}btn-outline-secondary{% endif %}">Todos</a>
+    <a href="{{ url_for('dashboard.trades', status='open') }}" class="btn btn-sm {% if status == 'open' %}btn-warning{% else %}btn-outline-secondary{% endif %}">Abiertos</a>
+    <a href="{{ url_for('dashboard.trades', status='closed') }}" class="btn btn-sm {% if status == 'closed' %}btn-secondary{% else %}btn-outline-secondary{% endif %}">Cerrados</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body p-0">
+    {% if trades.items %}
+    <div class="table-responsive">
+      <table class="table table-hover mb-0">
+        <thead>
+          <tr>
+            <th>#</th><th>Par</th><th>Tipo</th><th>Cantidad</th>
+            <th>Entrada</th><th>Salida</th><th>P&L</th>
+            <th>Estrategia</th><th>Razón Cierre</th><th>Estado</th><th>Fecha</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for t in trades.items %}
+          <tr>
+            <td class="text-muted small">{{ t.id }}</td>
+            <td class="fw-bold">{{ t.symbol }}</td>
+            <td><span class="badge badge-{{ t.side.lower() }}">{{ t.side }}</span></td>
+            <td>{{ "%.6f"|format(t.quantity) }}</td>
+            <td>${{ "%.4f"|format(t.entry_price) }}</td>
+            <td>{% if t.exit_price %}${{ "%.4f"|format(t.exit_price) }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+            <td>
+              {% if t.profit_usdt is not none %}
+                <span class="fw-bold {% if t.profit_usdt >= 0 %}profit-pos{% else %}profit-neg{% endif %}">
+                  {{ "+$%.4f"|format(t.profit_usdt) if t.profit_usdt >= 0 else "$%.4f"|format(t.profit_usdt) }}
+                  ({{ "+%.2f"|format(t.profit_percent) if t.profit_percent >= 0 else "%.2f"|format(t.profit_percent) }}%)
+                </span>
+              {% else %}<span class="text-muted">—</span>{% endif %}
+            </td>
+            <td><span class="badge bg-secondary">{{ t.strategy or '—' }}</span></td>
+            <td>{{ t.close_reason or '—' }}</td>
+            <td><span class="badge badge-{{ t.status }}">{{ t.status.upper() }}</span></td>
+            <td class="text-muted small">{{ t.opened_at.strftime('%d/%m %H:%M') }}</td>
+            <td>
+              {% if t.status == 'open' %}
+              <form method="POST" action="{{ url_for('bot.close_trade', trade_id=t.id) }}" onsubmit="return confirm('¿Cerrar este trade?')">
+                <button class="btn btn-danger btn-sm"><i class="bi bi-x-lg"></i></button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <!-- Paginación -->
+    {% if trades.pages > 1 %}
+    <div class="d-flex justify-content-center py-3">
+      <nav>
+        <ul class="pagination pagination-sm mb-0">
+          {% for p in trades.iter_pages() %}
+            {% if p %}
+              <li class="page-item {% if p == trades.page %}active{% endif %}">
+                <a class="page-link" href="{{ url_for('dashboard.trades', page=p, status=status) }}">{{ p }}</a>
+              </li>
+            {% else %}
+              <li class="page-item disabled"><span class="page-link">…</span></li>
+            {% endif %}
+          {% endfor %}
+        </ul>
+      </nav>
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="text-center py-5 text-muted">
+      <i class="bi bi-inbox" style="font-size:3rem"></i>
+      <p class="mt-2">No hay trades en esta categoría.</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
