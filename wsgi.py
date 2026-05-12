@@ -27,11 +27,32 @@ logger = logging.getLogger(__name__)
 
 app = create_app()
 
-# Ajustar esquema HTTPS si el dominio está configurado
+# Middleware para leer la IP real del cliente cuando hay proxy/tunnel delante
 if os.getenv("USE_HTTPS", "false").lower() == "true":
     from werkzeug.middleware.proxy_fix import ProxyFix
-    # ProxyFix confía en los headers X-Forwarded-* que pone Nginx
+    # Cloudflare Tunnel envía X-Forwarded-For, X-Forwarded-Proto y CF-Connecting-IP.
+    # Nginx directo también usa estos headers. x_for=1 confía en exactamente 1 proxy.
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+
+# Middleware que expone la IP real de Cloudflare (CF-Connecting-IP)
+# cuando el tráfico viene a través de Cloudflare Tunnel.
+if os.getenv("CLOUDFLARE_TUNNEL", "false").lower() == "true":
+    from werkzeug.wrappers import Request
+
+    class CloudflareRealIPMiddleware:
+        """Reemplaza REMOTE_ADDR con CF-Connecting-IP para IPs reales de clientes."""
+
+        def __init__(self, wsgi_app):
+            self._app = wsgi_app
+
+        def __call__(self, environ, start_response):
+            cf_ip = environ.get("HTTP_CF_CONNECTING_IP")
+            if cf_ip:
+                environ["REMOTE_ADDR"] = cf_ip
+            return self._app(environ, start_response)
+
+    app.wsgi_app = CloudflareRealIPMiddleware(app.wsgi_app)
+    logger.info("Middleware CF-Connecting-IP activado")
 
 
 def scheduled_trading_cycle():

@@ -176,17 +176,25 @@ if ($existingNginx -notmatch "No such service") {
 & nssm set $nginxSvc Start           SERVICE_AUTO_START
 Write-OK "Servicio Nginx registrado"
 
-# ── 12. Abrir puertos en el Firewall de Windows ───────────────────────────
+# ── 12. Firewall — solo abrir puertos si NO se usa Cloudflare Tunnel ─────────
 Write-Step "Configurando Firewall"
-foreach ($port in @(80, 443)) {
-    $ruleName = "BotTradeo-Port-$port"
-    if (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) {
-        New-NetFirewallRule -DisplayName $ruleName `
-            -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow | Out-Null
-        Write-OK "Puerto $port abierto"
-    } else {
-        Write-OK "Puerto $port ya abierto"
+$useTunnel = $env:CLOUDFLARE_TUNNEL -eq "true"
+
+if (-not $useTunnel) {
+    # Modo Nginx+SSL directo: necesita puertos 80 y 443 abiertos
+    foreach ($port in @(80, 443)) {
+        $ruleName = "BotTradeo-Port-$port"
+        if (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) {
+            New-NetFirewallRule -DisplayName $ruleName `
+                -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow | Out-Null
+            Write-OK "Puerto $port abierto (modo Nginx directo)"
+        } else {
+            Write-OK "Puerto $port ya abierto"
+        }
     }
+} else {
+    Write-OK "Modo Cloudflare Tunnel — puertos 80/443 NO se abren (más seguro)"
+    Write-OK "El tunnel usa solo conexiones SALIENTES al puerto 443 de Cloudflare"
 }
 
 # ── Resumen final ──────────────────────────────────────────────────────────
@@ -197,7 +205,14 @@ Write-Host "╚═════════════════════�
 Write-Host ""
 Write-Host "  PRÓXIMOS PASOS:" -ForegroundColor Yellow
 Write-Host "  1. Edita $InstallDir\.env con tus API keys reales"
-Write-Host "  2. Apunta el DNS de '$Domain' a la IP de este servidor"
-Write-Host "  3. Ejecuta: .\2-ssl.ps1 -Domain $Domain"
-Write-Host "  4. Ejecuta: .\3-start.ps1"
+Write-Host ""
+Write-Host "  OPCIÓN A — Cloudflare Tunnel (recomendado, más seguro):" -ForegroundColor Cyan
+Write-Host "    · Tu dominio debe usar los nameservers de Cloudflare"
+Write-Host "    · Ejecuta: .\cloudflare-tunnel.ps1 -Domain $Domain"
+Write-Host "    · Luego:   .\3-start.ps1"
+Write-Host ""
+Write-Host "  OPCIÓN B — Nginx + SSL directo (sin Cloudflare):" -ForegroundColor DarkYellow
+Write-Host "    · Apunta el DNS de '$Domain' a la IP de este servidor"
+Write-Host "    · Ejecuta: .\2-ssl.ps1 -Domain $Domain"
+Write-Host "    · Luego:   .\3-start.ps1"
 Write-Host ""
