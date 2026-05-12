@@ -8,6 +8,14 @@ class Config:
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL", "sqlite:///bot_tradeo.db")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
+    # Dominio y HTTPS
+    DOMAIN = os.getenv("DOMAIN", "localhost")
+    USE_HTTPS = os.getenv("USE_HTTPS", "false").lower() == "true"
+    SESSION_COOKIE_SECURE = USE_HTTPS
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    PREFERRED_URL_SCHEME = "https" if USE_HTTPS else "http"
+
     # Binance
     BINANCE_API_KEY = os.getenv("BINANCE_API_KEY", "")
     BINANCE_API_SECRET = os.getenv("BINANCE_API_SECRET", "")

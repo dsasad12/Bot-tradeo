@@ -1,0 +1,3 @@
+@echo off
+echo Mostrando logs en tiempo real (Ctrl+C para salir)...
+powershell -Command "Get-Content C:\Bot-Tradeo\logs\bot.log -Wait -Tail 50"
